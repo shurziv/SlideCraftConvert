@@ -1,0 +1,2590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SlideCraft — PDF to Canva-Optimized PPTX Converter</title>
+
+  <!-- Inter Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- PDF.js (v3.11.174) for deep PDF parsing, operator-list extraction & high-DPI rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <!-- PptxGenJS (v3.12.0 bundle with JSZip) for client-side native PPTX generation -->
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+
+  <!-- jsPDF (v2.5.1) strictly for generating a one-click sample pitch-deck PDF for testing -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+    /* Subtle checkered canvas backdrop for transparent/decomposed layer inspection */
+    .checker-bg {
+      background-color: #f8fafc;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+    }
+
+    /* Clean thin scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* Interactive bounding box animations */
+    .overlay-box {
+      transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col overflow-x-hidden">
+
+  <!-- ===================================================================== -->
+  <!-- TOP NAVIGATION BAR                                                    -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 py-3">
+    <div class="max-w-[1600px] mx-auto flex items-center justify-between gap-3">
+      <!-- Brand Identity -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 13h6m-6 4h4" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">SlideCraft</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+              Canva-Optimized PPTX
+            </span>
+          </div>
+          <p id="headerSubtitle" class="text-xs text-slate-500 truncate">Editable text · Native font mapping · High-res visuals</p>
+        </div>
+      </div>
+
+      <!-- Header Actions -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btnGuide" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 transition">
+          <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span class="hidden sm:inline">Canva Guide</span>
+        </button>
+
+        <button id="btnNewFile" type="button" class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <span class="hidden sm:inline">New PDF</span>
+        </button>
+
+        <button id="btnHeaderExport" type="button" class="hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 shadow-sm transition disabled:opacity-50">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Export PPTX</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hidden file input used by both dropzone and "New PDF" button -->
+  <input id="pdfFileInput" type="file" accept="application/pdf,.pdf" class="hidden" />
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 1: UPLOAD HERO / DROPZONE                                        -->
+  <!-- ===================================================================== -->
+  <main id="uploadView" class="flex-1 flex flex-col items-center justify-center px-4 py-10 sm:py-16">
+    <div class="max-w-3xl w-full space-y-8">
+      <!-- Hero Text -->
+      <div class="text-center space-y-3">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-50 border border-cyan-200 text-cyan-800 text-xs font-semibold">
+          <span class="w-2 h-2 rounded-full bg-cyan-500 animate-pulse"></span>
+          100% Browser-Local · Zero File Uploads to Any Server
+        </div>
+        <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
+          Convert PDF to <span class="text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-cyan-600">Canva-Ready PPTX</span>
+        </h2>
+        <p class="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto">
+          Extracts clean editable text paragraphs, strips ghost text from 300 DPI backgrounds, maps embedded PDF fonts to Canva-native fonts, and preserves exact slide proportions.
+        </p>
+      </div>
+
+      <!-- Drag & Drop Zone -->
+      <div id="dropZone" role="button" tabindex="0" class="group relative bg-white rounded-3xl border-2 border-dashed border-slate-300 hover:border-indigo-500 hover:bg-indigo-50/30 p-8 sm:p-12 text-center cursor-pointer transition-all shadow-sm">
+        <div class="mx-auto w-16 h-16 rounded-2xl bg-indigo-50 group-hover:bg-indigo-100 text-indigo-600 flex items-center justify-center mb-4 transition">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+        </div>
+        <h3 class="text-lg font-bold text-slate-900 mb-1">Drop your PDF deck or document here</h3>
+        <p class="text-sm text-slate-500 mb-6">or click anywhere in this box to browse your device</p>
+
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <span class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold shadow-sm group-hover:bg-indigo-700 transition">
+            Choose PDF File
+          </span>
+          <button id="btnDemoPdf" type="button" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold transition">
+            <svg class="w-4 h-4 text-violet-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            Try 3-Slide Demo PDF
+          </button>
+        </div>
+      </div>
+
+      <!-- Capabilities Grid -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+          <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center mb-2.5 font-bold text-sm">Aa</div>
+          <h4 class="text-sm font-bold text-slate-900">No Double-Text</h4>
+          <p class="text-xs text-slate-500 mt-1">Strips text from the high-res background layer so only editable text sits on top.</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+          <div class="w-8 h-8 rounded-lg bg-cyan-50 text-cyan-600 flex items-center justify-center mb-2.5 font-bold text-sm">4K</div>
+          <h4 class="text-sm font-bold text-slate-900">Up to 300 DPI</h4>
+          <p class="text-xs text-slate-500 mt-1">Renders vectors, gradients, and embedded images with crisp retina clarity.</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+          <div class="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center mb-2.5 font-bold text-sm">F+</div>
+          <h4 class="text-sm font-bold text-slate-900">Canva Font Map</h4>
+          <p class="text-xs text-slate-500 mt-1">Translates embedded PDF fonts to Canva-native equivalents with wrap buffers.</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+          <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2.5 font-bold text-sm">⊞</div>
+          <h4 class="text-sm font-bold text-slate-900">Live Inspector</h4>
+          <p class="text-xs text-slate-500 mt-1">Click any extracted text box to tweak font, color, or copy before exporting.</p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 2: STUDIO WORKSPACE (PAGES | INSPECTOR | CANVA OPTIMIZER)        -->
+  <!-- ===================================================================== -->
+  <section id="studioView" class="hidden flex-1 flex flex-col max-w-[1600px] w-full mx-auto">
+
+    <!-- Mobile Tab Switcher (visible on < lg screens) -->
+    <div class="lg:hidden sticky top-[61px] z-20 bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-2">
+      <button data-mobile-tab="pages" class="mobile-tab-btn flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700">
+        Slides (<span id="mobileSlideCount">0</span>)
+      </button>
+      <button data-mobile-tab="inspector" class="mobile-tab-btn flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-indigo-600 text-white">
+        Inspector
+      </button>
+      <button data-mobile-tab="settings" class="mobile-tab-btn flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700">
+        Canva Export
+      </button>
+    </div>
+
+    <!-- 3-Pane Studio Layout -->
+    <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-65px)]">
+
+      <!-- =============================================================== -->
+      <!-- LEFT PANE: PAGE THUMBNAILS & SELECTION                          -->
+      <!-- =============================================================== -->
+      <aside id="panePages" class="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col bg-white border-r border-slate-200 max-h-[calc(100vh-65px)]">
+        <div class="p-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">PDF Pages</h2>
+            <p id="pageSelectionStats" class="text-xs font-semibold text-slate-800 mt-0.5">0 selected</p>
+          </div>
+          <div class="flex items-center gap-1">
+            <button id="btnSelectAll" type="button" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">All</button>
+            <button id="btnSelectNone" type="button" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">None</button>
+          </div>
+        </div>
+        <div id="thumbnailsList" class="flex-1 overflow-y-auto p-3 space-y-2.5">
+          <!-- Populated dynamically -->
+        </div>
+      </aside>
+
+      <!-- =============================================================== -->
+      <!-- CENTER PANE: INTERACTIVE SLIDE INSPECTOR & ELEMENT EDITOR       -->
+      <!-- =============================================================== -->
+      <main id="paneInspector" class="flex lg:col-span-6 xl:col-span-7 flex-col bg-slate-100/80 max-h-[calc(100vh-65px)] overflow-hidden">
+
+        <!-- Inspector Toolbar -->
+        <div class="bg-white border-b border-slate-200 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <!-- Background View Mode -->
+          <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+            <button data-preview-mode="composite" class="preview-mode-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-700 shadow-xs transition">
+              Editable Preview
+            </button>
+            <button data-preview-mode="cleanBg" class="preview-mode-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+              Clean BG (No Text)
+            </button>
+            <button data-preview-mode="original" class="preview-mode-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+              Original PDF
+            </button>
+          </div>
+
+          <!-- Overlay Toggles -->
+          <div class="flex items-center gap-2 text-xs">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-medium">
+              <input id="toggleOverlayText" type="checkbox" checked class="accent-indigo-600 rounded" />
+              <span>Text (<span id="countTextBlocks">0</span>)</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-medium">
+              <input id="toggleOverlayImages" type="checkbox" checked class="accent-emerald-600 rounded" />
+              <span>Images (<span id="countImages">0</span>)</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-lg bg-amber-50 text-amber-700 font-medium">
+              <input id="toggleOverlayShapes" type="checkbox" class="accent-amber-600 rounded" />
+              <span>Shapes (<span id="countShapes">0</span>)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Stage Canvas Area -->
+        <div id="stageContainer" class="flex-1 overflow-auto p-4 sm:p-6 flex items-center justify-center">
+          <div id="slideStageWrapper" class="relative shadow-xl rounded-lg overflow-hidden checker-bg border border-slate-300 select-none" style="width: 100%; max-width: 820px;">
+            <!-- Visual Preview Canvas -->
+            <canvas id="inspectorCanvas" class="block w-full h-auto"></canvas>
+            <!-- Interactive Editable Element Overlays -->
+            <div id="overlayLayer" class="absolute inset-0 overflow-hidden"></div>
+          </div>
+        </div>
+
+        <!-- Quick Text Box Editor Bar (appears when a text block is selected) -->
+        <div id="elementEditorBar" class="hidden bg-white border-t border-slate-200 px-4 py-3 shadow-lg">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div class="flex items-center gap-2">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-100 text-indigo-700">EDITABLE TEXT BOX</span>
+              <span id="editorOriginFont" class="text-xs text-slate-500 truncate max-w-[200px]"></span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btnDeleteBlock" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 transition">
+                Remove Box
+              </button>
+              <button id="btnCloseEditor" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition">
+                Done
+              </button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+            <div class="sm:col-span-5">
+              <textarea id="editorTextContent" rows="2" class="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Edit slide text..."></textarea>
+            </div>
+            <div class="sm:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div>
+                <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-0.5">Canva Font</label>
+                <select id="editorFontSelect" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="Arial">Arial</option>
+                  <option value="Inter">Inter</option>
+                  <option value="Montserrat">Montserrat</option>
+                  <option value="Open Sans">Open Sans</option>
+                  <option value="Lato">Lato</option>
+                  <option value="Roboto">Roboto</option>
+                  <option value="Poppins">Poppins</option>
+                  <option value="DM Sans">DM Sans</option>
+                  <option value="Georgia">Georgia</option>
+                  <option value="Playfair Display">Playfair Display</option>
+                  <option value="Times New Roman">Times New Roman</option>
+                  <option value="Courier New">Courier New</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-0.5">Size (pt)</label>
+                <input id="editorFontSize" type="number" min="5" max="200" step="0.5" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-0.5">Color</label>
+                <div class="flex items-center gap-1.5">
+                  <input id="editorColor" type="color" class="h-8 w-10 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5" />
+                  <select id="editorAlign" class="flex-1 rounded-lg border border-slate-300 px-1.5 py-1.5 text-xs bg-white">
+                    <option value="left">Left</option>
+                    <option value="center">Center</option>
+                    <option value="right">Right</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-0.5">Style</label>
+                <div class="flex items-center gap-1">
+                  <button id="editorToggleBold" type="button" class="flex-1 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white hover:bg-slate-50">B</button>
+                  <button id="editorToggleItalic" type="button" class="flex-1 py-1.5 rounded-lg border border-slate-300 text-xs italic font-serif bg-white hover:bg-slate-50">I</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- =============================================================== -->
+      <!-- RIGHT PANE: CANVA OPTIMIZATION SETTINGS & EXPORT                -->
+      <!-- =============================================================== -->
+      <aside id="paneSettings" class="hidden lg:flex lg:col-span-3 flex-col bg-white border-l border-slate-200 max-h-[calc(100vh-65px)]">
+        <div class="flex-1 overflow-y-auto p-4 space-y-5">
+
+          <!-- Conversion Strategy -->
+          <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Canva Layer Strategy</label>
+            <div class="space-y-2">
+              <label class="flex items-start gap-2.5 p-3 rounded-xl border border-indigo-200 bg-indigo-50/40 cursor-pointer has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-50/80 transition">
+                <input type="radio" name="conversionMode" value="hybrid" checked class="mt-0.5 accent-indigo-600" />
+                <div>
+                  <div class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    Smart Hybrid
+                    <span class="px-1.5 py-0.5 text-[10px] rounded bg-indigo-600 text-white font-semibold">Best for Canva</span>
+                  </div>
+                  <p class="text-[11px] text-slate-600 mt-0.5">Crisp high-res text-free visual backdrop + fully editable grouped text boxes on top.</p>
+                </div>
+              </label>
+
+              <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-50/60 transition">
+                <input type="radio" name="conversionMode" value="decomposed" class="mt-0.5 accent-indigo-600" />
+                <div>
+                  <div class="text-xs font-bold text-slate-900">Full Element Decomposition</div>
+                  <p class="text-[11px] text-slate-600 mt-0.5">Native editable shapes + separate draggable images + editable text (no full-page backdrop).</p>
+                </div>
+              </label>
+
+              <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-50/60 transition">
+                <input type="radio" name="conversionMode" value="visualOnly" class="mt-0.5 accent-indigo-600" />
+                <div>
+                  <div class="text-xs font-bold text-slate-900">High-Res Visual Slides</div>
+                  <p class="text-[11px] text-slate-600 mt-0.5">Exact locked raster slides at up to 300 DPI (best for scanned PDFs with non-selectable text).</p>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Slide Dimensions & Resolution -->
+          <div class="space-y-3 pt-2 border-t border-slate-100">
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Resolution & Canvas Size</label>
+
+            <div>
+              <span class="block text-xs font-medium text-slate-700 mb-1">Slide Aspect Ratio</span>
+              <select id="settingSlideLayout" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="matchPdf">Match PDF Exact Ratio (Recommended)</option>
+                <option value="16x9">Canva 16:9 Widescreen (13.333 × 7.5 in)</option>
+                <option value="4x3">Standard 4:3 (10 × 7.5 in)</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <span class="block text-xs font-medium text-slate-700 mb-1">Graphics DPI</span>
+                <select id="settingDpiScale" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="2">150 DPI (Fast)</option>
+                  <option value="3" selected>225 DPI (HD)</option>
+                  <option value="4">300 DPI (Ultra)</option>
+                </select>
+              </div>
+              <div>
+                <span class="block text-xs font-medium text-slate-700 mb-1">Image Format</span>
+                <select id="settingImageFormat" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="png" selected>PNG (Sharp UI)</option>
+                  <option value="jpeg">JPEG 92% (Light)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Canva Text Optimization Engine -->
+          <div class="space-y-3 pt-2 border-t border-slate-100">
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Canva Text Optimizer</label>
+
+            <label class="flex items-center justify-between gap-2 cursor-pointer">
+              <div>
+                <span class="block text-xs font-semibold text-slate-800">Smart Paragraph Grouping</span>
+                <span class="block text-[11px] text-slate-500">Merges lines into editable blocks</span>
+              </div>
+              <input id="settingGroupParagraphs" type="checkbox" checked class="w-4 h-4 accent-indigo-600 rounded" />
+            </label>
+
+            <label class="flex items-center justify-between gap-2 cursor-pointer">
+              <div>
+                <span class="block text-xs font-semibold text-slate-800">Canva-Native Font Mapping</span>
+                <span class="block text-[11px] text-slate-500">Prevents random font substitution</span>
+              </div>
+              <input id="settingCanvaFonts" type="checkbox" checked class="w-4 h-4 accent-indigo-600 rounded" />
+            </label>
+
+            <label class="flex items-center justify-between gap-2 cursor-pointer">
+              <div>
+                <span class="block text-xs font-semibold text-slate-800">Strip Text from Backdrop</span>
+                <span class="block text-[11px] text-slate-500">Eliminates ghosted text behind boxes</span>
+              </div>
+              <input id="settingStripBgText" type="checkbox" checked class="w-4 h-4 accent-indigo-600 rounded" />
+            </label>
+
+            <div>
+              <div class="flex items-center justify-between text-xs mb-1">
+                <span class="font-semibold text-slate-800">Anti-Wrap Width Buffer</span>
+                <span id="labelWidthBuffer" class="font-bold text-indigo-600">+10%</span>
+              </div>
+              <input id="settingWidthBuffer" type="range" min="0" max="20" step="2" value="10" class="w-full accent-indigo-600 cursor-pointer" />
+              <p class="text-[10px] text-slate-500">Extra horizontal room stops Canva from wrapping the last word.</p>
+            </div>
+          </div>
+
+          <!-- Font Mapping Diagnostics -->
+          <div class="pt-2 border-t border-slate-100">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Detected Font Map</span>
+              <span id="fontCountBadge" class="text-[11px] font-semibold text-slate-500">0 fonts</span>
+            </div>
+            <div id="fontMapList" class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5 max-h-36 overflow-y-auto text-[11px]">
+              <p class="text-slate-400 italic">No fonts detected yet.</p>
+            </div>
+          </div>
+
+          <!-- Canva Compatibility Health Card -->
+          <div class="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-2xl p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-indigo-200">Canva Import Readiness</span>
+              <span id="canvaReadinessBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">READY</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center pt-1">
+              <div class="bg-white/10 rounded-xl py-1.5 px-1">
+                <div id="statTotalSlides" class="text-sm font-bold">0</div>
+                <div class="text-[10px] text-slate-300">Slides</div>
+              </div>
+              <div class="bg-white/10 rounded-xl py-1.5 px-1">
+                <div id="statTotalText" class="text-sm font-bold">0</div>
+                <div class="text-[10px] text-slate-300">Text Boxes</div>
+              </div>
+              <div class="bg-white/10 rounded-xl py-1.5 px-1">
+                <div id="statEstSize" class="text-sm font-bold">—</div>
+                <div class="text-[10px] text-slate-300">Est. Size</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sticky Export Footer -->
+        <div class="p-4 border-t border-slate-200 bg-white space-y-2.5">
+          <!-- Progress Indicator -->
+          <div id="exportProgressBox" class="hidden space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span id="exportProgressText" class="font-semibold text-indigo-700 truncate">Preparing slides...</span>
+              <span id="exportProgressPct" class="font-bold text-slate-700">0%</span>
+            </div>
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+              <div id="exportProgressBar" class="h-full bg-gradient-to-r from-indigo-600 to-cyan-500 transition-all duration-200" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <button id="btnExportPptx" type="button" class="w-full py-3 px-4 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-600 hover:brightness-110 active:scale-[0.99] shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            <span>Convert &amp; Download PPTX</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: CANVA IMPORT BEST-PRACTICE GUIDE                               -->
+  <!-- ===================================================================== -->
+  <div id="guideModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-6 py-4 bg-gradient-to-r from-indigo-600 to-cyan-600 text-white flex items-center justify-between">
+        <h3 class="text-base font-bold">How to Import Your PPTX into Canva</h3>
+        <button id="btnCloseGuide" type="button" class="p-1 rounded-lg hover:bg-white/20 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="p-6 space-y-4 text-sm text-slate-700">
+        <ol class="space-y-3 list-decimal list-inside">
+          <li><strong>Convert with Smart Hybrid (default)</strong> for graphic-rich decks, or <strong>Full Decomposition</strong> if you also want to move individual vector shapes and images in Canva.</li>
+          <li>Open <strong>Canva.com</strong>, click <strong>Upload</strong> (top-right on the Home dashboard) or drag your downloaded <code class="px-1.5 py-0.5 rounded bg-slate-100 text-xs font-mono">.pptx</code> file onto the home screen.</li>
+          <li>Canva opens the file in its presentation editor with <strong>exact slide proportions</strong>, <strong>native editable text boxes</strong>, and <strong>crisp high-DPI visuals</strong>.</li>
+        </ol>
+        <div class="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-100 text-xs text-indigo-900 space-y-1">
+          <p class="font-bold">Why SlideCraft imports cleaner than standard converters:</p>
+          <p>• Strips PDF text from the raster background layer so you never get ugly double/ghosted text.</p>
+          <p>• Maps embedded subset fonts (like <code class="font-mono">ABCDEF+Helvetica-Bold</code>) to Canva-native fonts.</p>
+          <p>• Adds a subtle width buffer so Canva's web font renderer doesn't accidentally wrap headings.</p>
+          <p>• Strips invalid XML control characters that often cause Canva import errors.</p>
+        </div>
+        <div class="flex justify-end">
+          <button id="btnCloseGuideFooter" type="button" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- TOAST NOTIFICATION CONTAINER (NO alert() EVER USED)                   -->
+  <!-- ===================================================================== -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC                                                     -->
+  <!-- ===================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // Configure PDF.js worker CDN cleanly
+      if (typeof pdfjsLib !== 'undefined') {
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+
+      // ===================================================================
+      // STATE MANAGEMENT
+      // ===================================================================
+      const state = {
+        pdfDoc: null,
+        fileName: 'Presentation',
+        pages: [],            // Array of parsed page objects
+        activePageIndex: 0,
+        selectedBlockId: null,
+        previewMode: 'composite', // 'composite' | 'cleanBg' | 'original'
+        showOverlayText: true,
+        showOverlayImages: true,
+        showOverlayShapes: false,
+        isExporting: false,
+        settings: {
+          mode: 'hybrid',           // 'hybrid' | 'decomposed' | 'visualOnly'
+          slideLayout: 'matchPdf',  // 'matchPdf' | '16x9' | '4x3'
+          dpiScale: 3,              // 2, 3, or 4
+          imageFormat: 'png',       // 'png' | 'jpeg'
+          groupParagraphs: true,
+          canvaFonts: true,
+          stripBgText: true,
+          widthBufferPct: 10
+        }
+      };
+
+      // ===================================================================
+      // DOM REFERENCES
+      // ===================================================================
+      const dom = {
+        uploadView: document.getElementById('uploadView'),
+        studioView: document.getElementById('studioView'),
+        dropZone: document.getElementById('dropZone'),
+        pdfFileInput: document.getElementById('pdfFileInput'),
+        btnDemoPdf: document.getElementById('btnDemoPdf'),
+        btnNewFile: document.getElementById('btnNewFile'),
+        btnHeaderExport: document.getElementById('btnHeaderExport'),
+        btnExportPptx: document.getElementById('btnExportPptx'),
+        headerSubtitle: document.getElementById('headerSubtitle'),
+
+        // Left pane
+        panePages: document.getElementById('panePages'),
+        thumbnailsList: document.getElementById('thumbnailsList'),
+        pageSelectionStats: document.getElementById('pageSelectionStats'),
+        mobileSlideCount: document.getElementById('mobileSlideCount'),
+        btnSelectAll: document.getElementById('btnSelectAll'),
+        btnSelectNone: document.getElementById('btnSelectNone'),
+
+        // Center pane
+        paneInspector: document.getElementById('paneInspector'),
+        inspectorCanvas: document.getElementById('inspectorCanvas'),
+        overlayLayer: document.getElementById('overlayLayer'),
+        slideStageWrapper: document.getElementById('slideStageWrapper'),
+        toggleOverlayText: document.getElementById('toggleOverlayText'),
+        toggleOverlayImages: document.getElementById('toggleOverlayImages'),
+        toggleOverlayShapes: document.getElementById('toggleOverlayShapes'),
+        countTextBlocks: document.getElementById('countTextBlocks'),
+        countImages: document.getElementById('countImages'),
+        countShapes: document.getElementById('countShapes'),
+
+        // Inline Text Block Editor
+        elementEditorBar: document.getElementById('elementEditorBar'),
+        editorOriginFont: document.getElementById('editorOriginFont'),
+        editorTextContent: document.getElementById('editorTextContent'),
+        editorFontSelect: document.getElementById('editorFontSelect'),
+        editorFontSize: document.getElementById('editorFontSize'),
+        editorColor: document.getElementById('editorColor'),
+        editorAlign: document.getElementById('editorAlign'),
+        editorToggleBold: document.getElementById('editorToggleBold'),
+        editorToggleItalic: document.getElementById('editorToggleItalic'),
+        btnDeleteBlock: document.getElementById('btnDeleteBlock'),
+        btnCloseEditor: document.getElementById('btnCloseEditor'),
+
+        // Right pane settings
+        paneSettings: document.getElementById('paneSettings'),
+        settingSlideLayout: document.getElementById('settingSlideLayout'),
+        settingDpiScale: document.getElementById('settingDpiScale'),
+        settingImageFormat: document.getElementById('settingImageFormat'),
+        settingGroupParagraphs: document.getElementById('settingGroupParagraphs'),
+        settingCanvaFonts: document.getElementById('settingCanvaFonts'),
+        settingStripBgText: document.getElementById('settingStripBgText'),
+        settingWidthBuffer: document.getElementById('settingWidthBuffer'),
+        labelWidthBuffer: document.getElementById('labelWidthBuffer'),
+        fontMapList: document.getElementById('fontMapList'),
+        fontCountBadge: document.getElementById('fontCountBadge'),
+        statTotalSlides: document.getElementById('statTotalSlides'),
+        statTotalText: document.getElementById('statTotalText'),
+        statEstSize: document.getElementById('statEstSize'),
+        canvaReadinessBadge: document.getElementById('canvaReadinessBadge'),
+
+        // Export Progress
+        exportProgressBox: document.getElementById('exportProgressBox'),
+        exportProgressText: document.getElementById('exportProgressText'),
+        exportProgressPct: document.getElementById('exportProgressPct'),
+        exportProgressBar: document.getElementById('exportProgressBar'),
+
+        // Modal & Toast
+        guideModal: document.getElementById('guideModal'),
+        btnGuide: document.getElementById('btnGuide'),
+        btnCloseGuide: document.getElementById('btnCloseGuide'),
+        btnCloseGuideFooter: document.getElementById('btnCloseGuideFooter'),
+        toastContainer: document.getElementById('toastContainer')
+      };
+
+      // ===================================================================
+      // UTILITY HELPERS (TOASTS, COLORS, MATRIX MATH, XML SANITIZATION)
+      // ===================================================================
+
+      /**
+       * Show a non-blocking toast notification (replaces native alert).
+       */
+      function showToast(message, type = 'info') {
+        const colors = {
+          info: 'bg-slate-900 text-white border-slate-700',
+          success: 'bg-emerald-600 text-white border-emerald-500',
+          warning: 'bg-amber-500 text-white border-amber-400',
+          error: 'bg-rose-600 text-white border-rose-500'
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-lg border text-xs sm:text-sm font-medium flex items-center justify-between gap-3 transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+        dom.toastContainer.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 4200);
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      /**
+       * Remove invalid XML 1.0 control characters so PowerPoint & Canva never flag corruption.
+       */
+      function cleanXmlText(str) {
+        if (!str) return '';
+        return str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+      }
+
+      /**
+       * Guarantee a clean 6-character uppercase hex string without '#' for PptxGenJS.
+       */
+      function sanitizeHex(hex, fallback = '111827') {
+        if (!hex || typeof hex !== 'string') return fallback;
+        let clean = hex.trim().replace(/^#/, '');
+        if (clean.length === 3) {
+          clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+        }
+        if (/^[0-9A-Fa-f]{6}$/.test(clean)) {
+          return clean.toUpperCase();
+        }
+        return fallback;
+      }
+
+      /**
+       * Convert PDF operator color arguments (hex string, RGB 0-255, RGB 0-1, Gray, or CMYK) to '#RRGGBB'.
+       */
+      function rgbToHex(r, g, b) {
+        const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+        return (
+          '#' +
+          [clamp(r), clamp(g), clamp(b)]
+            .map((v) => v.toString(16).padStart(2, '0'))
+            .join('')
+            .toUpperCase()
+        );
+      }
+
+      function parsePdfColorArgs(opType, args) {
+        const OPS = pdfjsLib.OPS;
+        try {
+          if (opType === OPS.setFillRGBColor || opType === OPS.setStrokeRGBColor) {
+            if (typeof args[0] === 'string') {
+              if (args[0].startsWith('#')) return '#' + sanitizeHex(args[0]);
+              const m = args[0].match(/rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+              if (m) return rgbToHex(+m[1], +m[2], +m[3]);
+            }
+            if (args.length >= 3) {
+              const maxVal = Math.max(args[0], args[1], args[2]);
+              const mult = maxVal <= 1 ? 255 : 1;
+              return rgbToHex(args[0] * mult, args[1] * mult, args[2] * mult);
+            }
+          } else if (opType === OPS.setFillGray || opType === OPS.setStrokeGray) {
+            const gVal = args[0] <= 1 ? args[0] * 255 : args[0];
+            return rgbToHex(gVal, gVal, gVal);
+          } else if (opType === OPS.setFillCMYKColor || opType === OPS.setStrokeCMYKColor) {
+            const [c, m, y, k] = args;
+            const r = 255 * (1 - c) * (1 - k);
+            const g = 255 * (1 - m) * (1 - k);
+            const b = 255 * (1 - y) * (1 - k);
+            return rgbToHex(r, g, b);
+          }
+        } catch (e) {
+          // Ignore malformed color operator
+        }
+        return null;
+      }
+
+      /**
+       * 2D Affine Matrix multiplication [a, b, c, d, e, f].
+       */
+      function multiplyMatrix(m1, m2) {
+        return [
+          m1[0] * m2[0] + m1[2] * m2[1],
+          m1[1] * m2[0] + m1[3] * m2[1],
+          m1[0] * m2[2] + m1[2] * m2[3],
+          m1[1] * m2[2] + m1[3] * m2[3],
+          m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+          m1[1] * m2[4] + m1[3] * m2[5] + m1[5]
+        ];
+      }
+
+      function applyMatrix(m, x, y) {
+        return {
+          x: m[0] * x + m[2] * y + m[4],
+          y: m[1] * x + m[3] * y + m[5]
+        };
+      }
+
+      // ===================================================================
+      // CANVA-NATIVE FONT MAPPING ENGINE
+      // ===================================================================
+
+      /**
+       * Parses embedded PDF font names (e.g. "BCDFEE+Montserrat-SemiBoldItalic")
+       * and maps them to exact Canva-native free fonts with Bold/Italic flags.
+       */
+      function analyzeAndMapFont(rawFontName, fallbackFamily, useCanvaMapping) {
+        let cleaned = (rawFontName || fallbackFamily || 'Arial').trim();
+        // Strip standard 6-letter PDF subset prefix like "ABCDEE+"
+        cleaned = cleaned.replace(/^[A-Z]{6}\+/, '');
+
+        const lower = cleaned.toLowerCase();
+        const isBold = /(bold|black|heavy|semibold|demibold|extrabold|medium|700|800|900|\bbd\b)/i.test(lower);
+        const isItalic = /(italic|oblique|slanted|\bit\b)/i.test(lower);
+
+        // Extract clean base family name
+        let baseName = cleaned
+          .replace(/[-_,](bold|italic|oblique|regular|medium|light|thin|semibold|demibold|extrabold|black|heavy|mt|psmt|ps|std|pro|condensed|narrow)+/gi, '')
+          .replace(/(BoldItalic|Bold|Italic|Regular|MT|PSMT)$/i, '')
+          .trim() || 'Arial';
+
+        if (!useCanvaMapping) {
+          return { raw: cleaned, mapped: baseName, isBold, isItalic };
+        }
+
+        // Map common PDF & design-tool fonts to metric-compatible Canva-native fonts
+        const canvaRules = [
+          { re: /montserrat/i, font: 'Montserrat' },
+          { re: /poppins/i, font: 'Poppins' },
+          { re: /inter/i, font: 'Inter' },
+          { re: /dm\s*sans/i, font: 'DM Sans' },
+          { re: /open\s*sans/i, font: 'Open Sans' },
+          { re: /lato/i, font: 'Lato' },
+          { re: /roboto/i, font: 'Roboto' },
+          { re: /nunito/i, font: 'Nunito' },
+          { re: /raleway/i, font: 'Raleway' },
+          { re: /work\s*sans/i, font: 'Work Sans' },
+          { re: /plus\s*jakarta/i, font: 'Plus Jakarta Sans' },
+          { re: /playfair/i, font: 'Playfair Display' },
+          { re: /merriweather/i, font: 'Merriweather' },
+          { re: /georgia/i, font: 'Georgia' },
+          { re: /times|nimbusrom|liberation\s*serif/i, font: 'Times New Roman' },
+          { re: /garamond|baskerville|palatino|cambria/i, font: 'Georgia' },
+          { re: /courier|consolas|menlo|monaco|fira\s*code|jetbrains|mono/i, font: 'Courier New' },
+          { re: /helvetica|arial|liberation\s*sans|nimbussan|arimo/i, font: 'Arial' },
+          { re: /calibri|segoe|sf\s*pro|san\s*francisco|myriad|futura|avenir|gill/i, font: 'Inter' },
+          { re: /verdana|tahoma|trebuchet/i, font: 'Open Sans' },
+          { re: /serif/i, font: 'Georgia' },
+          { re: /sans/i, font: 'Arial' }
+        ];
+
+        for (const rule of canvaRules) {
+          if (rule.re.test(cleaned) || rule.re.test(fallbackFamily || '')) {
+            return { raw: cleaned, mapped: rule.font, isBold, isItalic };
+          }
+        }
+
+        return { raw: cleaned, mapped: 'Arial', isBold, isItalic };
+      }
+
+      // ===================================================================
+      // DEEP PDF PAGE PARSER (TEXT, COLORS, SHAPES & EMBEDDED IMAGES)
+      // ===================================================================
+
+      /**
+       * Renders a PDF page onto an offscreen canvas.
+       * When `stripText` is true, fillText and strokeText are suppressed so the
+       * resulting high-res background contains ONLY graphics, photos & vectors—no ghosted text.
+       */
+      async function renderPageToCanvas(pdfPage, scale, stripText = false, bgHex = '#FFFFFF') {
+        const viewport = pdfPage.getViewport({ scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(viewport.width));
+        canvas.height = Math.max(1, Math.round(viewport.height));
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        // Paint crisp solid background base
+        ctx.fillStyle = bgHex;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        if (stripText) {
+          // Intercept canvas text painting so PDF text runs are omitted from the visual backdrop
+          ctx.fillText = function () {};
+          ctx.strokeText = function () {};
+        }
+
+        await pdfPage.render({
+          canvasContext: ctx,
+          viewport
+        }).promise;
+
+        return canvas;
+      }
+
+      /**
+       * Walks the PDF Operator List to extract:
+       *  1. Text fill colors indexed by PDF user-space (x, y) position
+       *  2. Solid vector rectangles (for native editable PPTX shapes in Decomposed mode)
+       *  3. Embedded raster images with exact bounding boxes
+       */
+      async function inspectOperatorList(pdfPage, pdfWidth, pdfHeight) {
+        const OPS = pdfjsLib.OPS;
+        const opList = await pdfPage.getOperatorList();
+
+        let ctm = [1, 0, 0, 1, 0, 0];
+        let fillColor = '#111827';
+        let strokeColor = null;
+        let lineWidth = 1;
+        let textMatrix = [1, 0, 0, 1, 0, 0];
+        let textLineMatrix = [1, 0, 0, 1, 0, 0];
+        let leading = 0;
+
+        const stateStack = [];
+        const textColorPoints = []; // { x, y, color }
+        const shapes = [];          // { x, y, w, h, fill, stroke, strokeWidth }
+        const images = [];          // { id, imgName, x, y, w, h, dataUrl }
+        let pendingRects = [];
+
+        for (let i = 0; i < opList.fnArray.length; i++) {
+          const fn = opList.fnArray[i];
+          const args = opList.argsArray[i] || [];
+
+          if (fn === OPS.save) {
+            stateStack.push({
+              ctm: [...ctm],
+              fillColor,
+              strokeColor,
+              lineWidth
+            });
+          } else if (fn === OPS.restore) {
+            const prev = stateStack.pop();
+            if (prev) {
+              ctm = prev.ctm;
+              fillColor = prev.fillColor;
+              strokeColor = prev.strokeColor;
+              lineWidth = prev.lineWidth;
+            }
+          } else if (fn === OPS.transform) {
+            ctm = multiplyMatrix(ctm, args);
+          } else if (fn === OPS.setLineWidth) {
+            lineWidth = args[0] || 1;
+          } else if (
+            fn === OPS.setFillRGBColor ||
+            fn === OPS.setFillGray ||
+            fn === OPS.setFillCMYKColor
+          ) {
+            const parsed = parsePdfColorArgs(fn, args);
+            if (parsed) fillColor = parsed;
+          } else if (
+            fn === OPS.setStrokeRGBColor ||
+            fn === OPS.setStrokeGray ||
+            fn === OPS.setStrokeCMYKColor
+          ) {
+            const parsed = parsePdfColorArgs(fn, args);
+            if (parsed) strokeColor = parsed;
+          } else if (fn === OPS.beginText) {
+            textMatrix = [1, 0, 0, 1, 0, 0];
+            textLineMatrix = [1, 0, 0, 1, 0, 0];
+          } else if (fn === OPS.setTextMatrix) {
+            textMatrix = [...args];
+            textLineMatrix = [...args];
+          } else if (fn === OPS.setLeading) {
+            leading = args[0] || 0;
+          } else if (fn === OPS.moveText || fn === OPS.setLeadingMoveText) {
+            if (fn === OPS.setLeadingMoveText) leading = -(args[1] || 0);
+            const moveM = [1, 0, 0, 1, args[0] || 0, args[1] || 0];
+            textLineMatrix = multiplyMatrix(textLineMatrix, moveM);
+            textMatrix = [...textLineMatrix];
+          } else if (fn === OPS.nextLine) {
+            const moveM = [1, 0, 0, 1, 0, -leading];
+            textLineMatrix = multiplyMatrix(textLineMatrix, moveM);
+            textMatrix = [...textLineMatrix];
+          } else if (
+            fn === OPS.showText ||
+            fn === OPS.showSpacedText ||
+            fn === OPS.nextLineShowText ||
+            fn === OPS.nextLineSetSpacingShowText
+          ) {
+            if (fn === OPS.nextLineShowText || fn === OPS.nextLineSetSpacingShowText) {
+              const moveM = [1, 0, 0, 1, 0, -leading];
+              textLineMatrix = multiplyMatrix(textLineMatrix, moveM);
+              textMatrix = [...textLineMatrix];
+            }
+            const combined = multiplyMatrix(ctm, textMatrix);
+            textColorPoints.push({
+              x: combined[4],
+              y: combined[5],
+              color: fillColor
+            });
+          } else if (fn === OPS.rectangle) {
+            pendingRects.push({ x: args[0], y: args[1], w: args[2], h: args[3] });
+          } else if (fn === OPS.constructPath) {
+            // Check if constructPath contains pure rectangle ops
+            const subOps = args[0] || [];
+            const subCoords = args[1] || [];
+            let coordIdx = 0;
+            for (const subOp of subOps) {
+              if (subOp === OPS.rectangle) {
+                pendingRects.push({
+                  x: subCoords[coordIdx],
+                  y: subCoords[coordIdx + 1],
+                  w: subCoords[coordIdx + 2],
+                  h: subCoords[coordIdx + 3]
+                });
+                coordIdx += 4;
+              } else if (subOp === OPS.moveTo || subOp === OPS.lineTo) {
+                coordIdx += 2;
+              } else if (subOp === OPS.curveTo) {
+                coordIdx += 6;
+              } else if (subOp === OPS.curveTo2 || subOp === OPS.curveTo3) {
+                coordIdx += 4;
+              }
+            }
+          } else if (
+            fn === OPS.fill ||
+            fn === OPS.eoFill ||
+            fn === OPS.fillStroke ||
+            fn === OPS.eoFillStroke ||
+            fn === OPS.stroke
+          ) {
+            const hasFill = fn !== OPS.stroke;
+            const hasStroke = fn === OPS.stroke || fn === OPS.fillStroke || fn === OPS.eoFillStroke;
+            for (const r of pendingRects) {
+              const p1 = applyMatrix(ctm, r.x, r.y);
+              const p2 = applyMatrix(ctm, r.x + r.w, r.y + r.h);
+              const minX = Math.min(p1.x, p2.x);
+              const maxX = Math.max(p1.x, p2.x);
+              const minY = Math.min(p1.y, p2.y);
+              const maxY = Math.max(p1.y, p2.y);
+              const w = maxX - minX;
+              const h = maxY - minY;
+
+              // Filter out microscopic artifacts (hairlines < 1pt)
+              if (w >= 2 && h >= 2 && w <= pdfWidth * 1.1 && h <= pdfHeight * 1.1) {
+                shapes.push({
+                  id: `shp_${shapes.length}`,
+                  x: minX,
+                  yTop: pdfHeight - maxY, // Convert PDF bottom-left to top-left
+                  w,
+                  h,
+                  fill: hasFill ? fillColor : null,
+                  stroke: hasStroke ? strokeColor : null,
+                  strokeWidth: Math.max(0.5, lineWidth)
+                });
+              }
+            }
+            pendingRects = [];
+          } else if (fn === OPS.endPath || fn === OPS.clip || fn === OPS.eoClip) {
+            pendingRects = [];
+          } else if (
+            fn === OPS.paintImageXObject ||
+            fn === OPS.paintJpegXObject ||
+            fn === OPS.paintInlineImageXObject
+          ) {
+            // Images in PDF map unit square [0,0]->[1,1] through CTM
+            const corners = [
+              applyMatrix(ctm, 0, 0),
+              applyMatrix(ctm, 1, 0),
+              applyMatrix(ctm, 0, 1),
+              applyMatrix(ctm, 1, 1)
+            ];
+            const xs = corners.map((p) => p.x);
+            const ys = corners.map((p) => p.y);
+            const minX = Math.min(...xs);
+            const maxX = Math.max(...xs);
+            const minY = Math.min(...ys);
+            const maxY = Math.max(...ys);
+            const w = maxX - minX;
+            const h = maxY - minY;
+
+            // Skip tiny 1-4pt spacer images
+            if (w >= 8 && h >= 8) {
+              let dataUrl = null;
+              try {
+                if (fn === OPS.paintInlineImageXObject && args[0]) {
+                  dataUrl = pdfImageObjToDataUrl(args[0]);
+                } else {
+                  const imgName = args[0];
+                  const imgObj = await resolvePdfObj(pdfPage, imgName);
+                  if (imgObj) dataUrl = pdfImageObjToDataUrl(imgObj);
+                }
+              } catch (e) {
+                // Skip unreadable/masked XObject cleanly
+              }
+              if (dataUrl) {
+                images.push({
+                  id: `img_${images.length}`,
+                  x: minX,
+                  yTop: pdfHeight - maxY,
+                  w,
+                  h,
+                  dataUrl
+                });
+              }
+            }
+          }
+        }
+
+        return { textColorPoints, shapes, images };
+      }
+
+      /**
+       * Safely resolve an image or font object from PDF.js page.objs / commonObjs.
+       */
+      function resolvePdfObj(pdfPage, objName) {
+        return new Promise((resolve) => {
+          try {
+            if (pdfPage.objs.has(objName)) {
+              pdfPage.objs.get(objName, (obj) => resolve(obj));
+              return;
+            }
+            if (pdfPage.commonObjs.has(objName)) {
+              pdfPage.commonObjs.get(objName, (obj) => resolve(obj));
+              return;
+            }
+          } catch (e) {
+            // Fall through
+          }
+          resolve(null);
+        });
+      }
+
+      /**
+       * Convert a PDF.js decoded image object (ImageBitmap or raw RGB/RGBA/Gray buffer) into a crisp PNG data URL.
+       */
+      function pdfImageObjToDataUrl(imgObj) {
+        if (!imgObj) return null;
+        const w = imgObj.width;
+        const h = imgObj.height;
+        if (!w || !h) return null;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+
+        if (imgObj.bitmap) {
+          ctx.drawImage(imgObj.bitmap, 0, 0, w, h);
+        } else if (imgObj.data) {
+          const imgData = ctx.createImageData(w, h);
+          const src = imgObj.data;
+          const dst = imgData.data;
+
+          if (src.length === w * h * 4) {
+            dst.set(src);
+          } else if (src.length === w * h * 3) {
+            // RGB_24BPP -> RGBA
+            let s = 0, d = 0;
+            while (s < src.length) {
+              dst[d++] = src[s++];
+              dst[d++] = src[s++];
+              dst[d++] = src[s++];
+              dst[d++] = 255;
+            }
+          } else if (src.length === w * h) {
+            // Grayscale 8bpp
+            for (let p = 0; p < src.length; p++) {
+              const v = src[p];
+              dst[p * 4] = v;
+              dst[p * 4 + 1] = v;
+              dst[p * 4 + 2] = v;
+              dst[p * 4 + 3] = 255;
+            }
+          } else {
+            return null;
+          }
+          ctx.putImageData(imgData, 0, 0);
+        } else {
+          return null;
+        }
+
+        const url = canvas.toDataURL('image/png');
+        canvas.width = 0;
+        canvas.height = 0;
+        return url;
+      }
+
+      /**
+       * Find the closest matching operator-list text fill color for a text item's (x, y) baseline.
+       */
+      function findClosestTextColor(x, y, textColorPoints) {
+        let bestColor = '#111827';
+        let bestDist = Infinity;
+        for (const pt of textColorPoints) {
+          const dx = pt.x - x;
+          const dy = pt.y - y;
+          const d = dx * dx + dy * dy;
+          if (d < bestDist) {
+            bestDist = d;
+            bestColor = pt.color;
+            if (d < 4) break; // Exact hit
+          }
+        }
+        return bestDist < 12000 ? bestColor : '#111827';
+      }
+
+      /**
+       * Extract raw text items from PDF.js and enrich them with real font names,
+       * Canva font mappings, bold/italic styles, exact coordinates, and ink colors.
+       */
+      async function extractRawTextRuns(pdfPage, pdfWidth, pdfHeight, textColorPoints) {
+        const textContent = await pdfPage.getTextContent();
+        const styles = textContent.styles || {};
+        const runs = [];
+
+        for (const item of textContent.items) {
+          if (!item.str || !item.str.trim()) continue;
+          const cleanStr = cleanXmlText(item.str);
+          if (!cleanStr.trim()) continue;
+
+          const [a, b, c, d, tx, ty] = item.transform;
+          const fontSize = Math.max(4, Math.hypot(c, d) || Math.hypot(a, b) || item.height || 12);
+          const rotationRad = Math.atan2(b, a);
+          const rotationDeg = Math.round((rotationRad * 180) / Math.PI);
+
+          // Resolve actual embedded font name from PDF.js commonObjs
+          let realFontName = '';
+          try {
+            if (pdfPage.commonObjs.has(item.fontName)) {
+              const fontObj = pdfPage.commonObjs.get(item.fontName);
+              if (fontObj && fontObj.name) realFontName = fontObj.name;
+            }
+          } catch (e) {
+            // Fallback to textContent.styles
+          }
+
+          const styleMeta = styles[item.fontName] || {};
+          const fallbackFamily = styleMeta.fontFamily || 'sans-serif';
+          const ascentRatio = typeof styleMeta.ascent === 'number' && styleMeta.ascent > 0.3 && styleMeta.ascent < 1.3
+            ? styleMeta.ascent
+            : 0.85;
+
+          const fontInfo = analyzeAndMapFont(realFontName, fallbackFamily, state.settings.canvaFonts);
+          const color = findClosestTextColor(tx, ty, textColorPoints);
+
+          // Estimate width accurately if PDF.js reports 0
+          const estWidth = item.width > 0 ? item.width : cleanStr.length * fontSize * 0.52;
+          const yTop = pdfHeight - (ty + fontSize * ascentRatio);
+
+          runs.push({
+            str: cleanStr,
+            x: tx,
+            yBaseline: ty,
+            yTop,
+            width: estWidth,
+            height: fontSize * 1.18,
+            fontSize,
+            rotationDeg,
+            rawFont: fontInfo.raw,
+            fallbackFamily,
+            fontFace: fontInfo.mapped,
+            bold: fontInfo.isBold,
+            italic: fontInfo.isItalic,
+            color
+          });
+        }
+
+        return runs;
+      }
+
+      /**
+       * Smart Text Grouping Engine:
+       *  - Groups fragments on the same baseline into lines (splitting across wide column gaps)
+       *  - Optionally merges consecutive lines into coherent editable paragraphs for Canva
+       *  - Preserves mixed inline styling (e.g., bold + regular runs inside one text box)
+       */
+      function buildEditableTextBlocks(rawRuns, groupParagraphs, useCanvaFonts, pdfWidth) {
+        if (!rawRuns.length) return [];
+
+        // Re-evaluate font mapping according to current toggle
+        const runs = rawRuns.map((r) => {
+          const mapped = analyzeAndMapFont(r.rawFont, r.fallbackFamily, useCanvaFonts);
+          return { ...r, fontFace: mapped.mapped, bold: mapped.isBold, italic: mapped.isItalic };
+        });
+
+        // Step 1: Sort top-to-bottom (descending yBaseline), then left-to-right (ascending x)
+        const sorted = [...runs].sort((a, b) => {
+          const dy = b.yBaseline - a.yBaseline;
+          if (Math.abs(dy) > Math.min(a.fontSize, b.fontSize) * 0.4) return dy;
+          return a.x - b.x;
+        });
+
+        // Step 2: Group runs into horizontal lines (respecting columns & rotation)
+        const lines = [];
+        for (const run of sorted) {
+          let placed = false;
+          for (const line of lines) {
+            const sameRot = Math.abs(line.rotationDeg - run.rotationDeg) <= 2;
+            const sameBaseline = Math.abs(line.yBaseline - run.yBaseline) <= Math.max(line.fontSize, run.fontSize) * 0.42;
+            const gapX = run.x - line.maxX;
+            const maxAllowedGap = Math.max(line.fontSize, run.fontSize) * 1.65;
+
+            if (sameRot && sameBaseline && gapX >= -run.fontSize * 0.6 && gapX <= maxAllowedGap) {
+              line.runs.push(run);
+              line.minX = Math.min(line.minX, run.x);
+              line.maxX = Math.max(line.maxX, run.x + run.width);
+              line.yTop = Math.min(line.yTop, run.yTop);
+              line.maxBottom = Math.max(line.maxBottom, run.yTop + run.height);
+              line.fontSize = Math.max(line.fontSize, run.fontSize);
+              placed = true;
+              break;
+            }
+          }
+          if (!placed) {
+            lines.push({
+              runs: [run],
+              minX: run.x,
+              maxX: run.x + run.width,
+              yBaseline: run.yBaseline,
+              yTop: run.yTop,
+              maxBottom: run.yTop + run.height,
+              fontSize: run.fontSize,
+              rotationDeg: run.rotationDeg
+            });
+          }
+        }
+
+        // Order runs inside each line strictly left-to-right and join spacing
+        for (const line of lines) {
+          line.runs.sort((a, b) => a.x - b.x);
+          const mergedRuns = [];
+          for (let i = 0; i < line.runs.length; i++) {
+            const cur = line.runs[i];
+            if (i > 0) {
+              const prev = line.runs[i - 1];
+              const gap = cur.x - (prev.x + prev.width);
+              const needsSpace = gap > cur.fontSize * 0.16 && !prev.str.endsWith(' ') && !cur.str.startsWith(' ');
+              const prefix = needsSpace ? ' ' : '';
+
+              const lastMerged = mergedRuns[mergedRuns.length - 1];
+              const sameStyle =
+                lastMerged.fontFace === cur.fontFace &&
+                lastMerged.bold === cur.bold &&
+                lastMerged.italic === cur.italic &&
+                lastMerged.color === cur.color &&
+                Math.abs(lastMerged.fontSize - cur.fontSize) <= 0.8;
+
+              if (sameStyle) {
+                lastMerged.text += prefix + cur.str;
+              } else {
+                mergedRuns.push({
+                  text: prefix + cur.str,
+                  fontFace: cur.fontFace,
+                  rawFont: cur.rawFont,
+                  fontSize: cur.fontSize,
+                  bold: cur.bold,
+                  italic: cur.italic,
+                  color: cur.color
+                });
+              }
+            } else {
+              mergedRuns.push({
+                text: cur.str,
+                fontFace: cur.fontFace,
+                rawFont: cur.rawFont,
+                fontSize: cur.fontSize,
+                bold: cur.bold,
+                italic: cur.italic,
+                color: cur.color
+              });
+            }
+          }
+          line.styledRuns = mergedRuns;
+          line.plainText = mergedRuns.map((r) => r.text).join('');
+          line.primaryStyle = mergedRuns[0];
+        }
+
+        // Sort lines cleanly top-to-bottom
+        lines.sort((a, b) => a.yTop - b.yTop || a.minX - b.minX);
+
+        // Step 3: Optionally merge consecutive lines into multi-line editable paragraphs
+        const blocks = [];
+        for (const line of lines) {
+          let mergedInto = null;
+
+          if (groupParagraphs && Math.abs(line.rotationDeg) <= 2) {
+            for (let bIdx = blocks.length - 1; bIdx >= 0; bIdx--) {
+              const blk = blocks[bIdx];
+              if (Math.abs(blk.rotationDeg) > 2) continue;
+
+              const lastLine = blk.lines[blk.lines.length - 1];
+              const baselineDelta = lastLine.yBaseline - line.yBaseline; // PDF Y decreases downward
+              const sizeMatch = Math.abs(lastLine.fontSize - line.fontSize) <= Math.max(1.8, lastLine.fontSize * 0.15);
+              const lineHeightOk = baselineDelta > line.fontSize * 0.7 && baselineDelta <= line.fontSize * 1.95;
+
+              const leftAligned = Math.abs(blk.minX - line.minX) <= line.fontSize * 1.1;
+              const centerAligned = Math.abs((blk.minX + blk.maxX) / 2 - (line.minX + line.maxX) / 2) <= line.fontSize * 1.4;
+              const rightAligned = Math.abs(blk.maxX - line.maxX) <= line.fontSize * 1.1;
+              const horizontalOverlap = Math.min(blk.maxX, line.maxX) - Math.max(blk.minX, line.minX) > -line.fontSize;
+
+              // Avoid merging bullet items with unrelated headings
+              const isNewBullet = /^([•●▪▸‣\-–—*]|\d+[.)])\s+/.test(line.plainText.trim());
+              const styleCompatible =
+                lastLine.primaryStyle.fontFace === line.primaryStyle.fontFace &&
+                lastLine.primaryStyle.bold === line.primaryStyle.bold &&
+                lastLine.primaryStyle.color === line.primaryStyle.color;
+
+              if (sizeMatch && lineHeightOk && horizontalOverlap && (leftAligned || centerAligned || rightAligned) && styleCompatible && !isNewBullet) {
+                mergedInto = blk;
+                break;
+              }
+            }
+          }
+
+          if (mergedInto) {
+            mergedInto.lines.push(line);
+            mergedInto.minX = Math.min(mergedInto.minX, line.minX);
+            mergedInto.maxX = Math.max(mergedInto.maxX, line.maxX);
+            mergedInto.yTop = Math.min(mergedInto.yTop, line.yTop);
+            mergedInto.maxBottom = Math.max(mergedInto.maxBottom, line.maxBottom);
+          } else {
+            blocks.push({
+              lines: [line],
+              minX: line.minX,
+              maxX: line.maxX,
+              yTop: line.yTop,
+              maxBottom: line.maxBottom,
+              rotationDeg: line.rotationDeg
+            });
+          }
+        }
+
+        // Step 4: Finalize each block with alignment, line spacing, and clean metadata
+        return blocks.map((blk, idx) => {
+          const primary = blk.lines[0].primaryStyle;
+          let align = 'left';
+
+          if (blk.lines.length > 1) {
+            const leftVar = Math.max(...blk.lines.map((l) => Math.abs(l.minX - blk.minX)));
+            const centerRef = (blk.minX + blk.maxX) / 2;
+            const centerVar = Math.max(...blk.lines.map((l) => Math.abs((l.minX + l.maxX) / 2 - centerRef)));
+            const rightVar = Math.max(...blk.lines.map((l) => Math.abs(l.maxX - blk.maxX)));
+
+            if (centerVar < leftVar * 0.7 && centerVar < 8) align = 'center';
+            else if (rightVar < leftVar * 0.7 && rightVar < 8) align = 'right';
+          } else {
+            // Single centered heading heuristic: centered horizontally on the slide
+            const blockCenter = (blk.minX + blk.maxX) / 2;
+            if (Math.abs(blockCenter - pdfWidth / 2) < pdfWidth * 0.03 && blk.maxX - blk.minX < pdfWidth * 0.85) {
+              align = 'center';
+            }
+          }
+
+          // Compute average line spacing multiplier
+          let lineSpacing = 1.15;
+          if (blk.lines.length > 1) {
+            let totalDelta = 0;
+            for (let i = 1; i < blk.lines.length; i++) {
+              totalDelta += blk.lines[i - 1].yBaseline - blk.lines[i].yBaseline;
+            }
+            const avgDelta = totalDelta / (blk.lines.length - 1);
+            lineSpacing = Math.max(0.95, Math.min(2.0, avgDelta / primary.fontSize));
+          }
+
+          return {
+            id: `txt_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            x: blk.minX,
+            yTop: blk.yTop,
+            w: Math.max(10, blk.maxX - blk.minX),
+            h: Math.max(primary.fontSize * 1.15, blk.maxBottom - blk.yTop),
+            rotationDeg: blk.rotationDeg,
+            align,
+            lineSpacing,
+            fontFace: primary.fontFace,
+            rawFont: primary.rawFont,
+            fontSize: Math.round(primary.fontSize * 10) / 10,
+            bold: primary.bold,
+            italic: primary.italic,
+            color: primary.color,
+            lines: blk.lines,
+            text: blk.lines.map((l) => l.plainText).join('\n'),
+            userEdited: false
+          };
+        });
+      }
+
+      // ===================================================================
+      // LOADING & PARSING AN ENTIRE PDF DOCUMENT
+      // ===================================================================
+
+      async function loadPdfBuffer(arrayBuffer, fileName) {
+        try {
+          showToast('Analyzing PDF structure, fonts & graphics...', 'info');
+          const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+          const pdfDoc = await loadingTask.promise;
+
+          state.pdfDoc = pdfDoc;
+          state.fileName = fileName.replace(/\.pdf$/i, '') || 'Presentation';
+          state.pages = [];
+          state.activePageIndex = 0;
+          state.selectedBlockId = null;
+
+          const numPages = pdfDoc.numPages;
+
+          for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+            const pdfPage = await pdfDoc.getPage(pageNum);
+            const vp = pdfPage.getViewport({ scale: 1 });
+            const pdfWidth = vp.width;
+            const pdfHeight = vp.height;
+
+            // Render a quick preview + clean text-stripped preview at 1.4x for snappy UI inspection
+            const previewScale = Math.min(1.8, Math.max(1.0, 960 / pdfWidth));
+            const origCanvas = await renderPageToCanvas(pdfPage, previewScale, false);
+            const cleanCanvas = await renderPageToCanvas(pdfPage, previewScale, true);
+
+            // Generate lightweight thumbnail data URL
+            const thumbCanvas = await renderPageToCanvas(pdfPage, Math.min(0.45, 240 / pdfWidth), false);
+            const thumbUrl = thumbCanvas.toDataURL('image/jpeg', 0.8);
+            thumbCanvas.width = 0;
+            thumbCanvas.height = 0;
+
+            // Inspect operator list for colors, shapes, and embedded images
+            const { textColorPoints, shapes, images } = await inspectOperatorList(pdfPage, pdfWidth, pdfHeight);
+
+            // Extract raw text runs and group them into editable blocks
+            const rawRuns = await extractRawTextRuns(pdfPage, pdfWidth, pdfHeight, textColorPoints);
+            const textBlocks = buildEditableTextBlocks(
+              rawRuns,
+              state.settings.groupParagraphs,
+              state.settings.canvaFonts,
+              pdfWidth
+            );
+
+            state.pages.push({
+              pageNum,
+              selected: true,
+              pdfWidth,
+              pdfHeight,
+              thumbUrl,
+              origPreviewCanvas: origCanvas,
+              cleanPreviewCanvas: cleanCanvas,
+              rawRuns,
+              textBlocks,
+              shapes,
+              images
+            });
+          }
+
+          // Switch to Studio Workspace
+          dom.uploadView.classList.add('hidden');
+          dom.studioView.classList.remove('hidden');
+          dom.btnNewFile.classList.remove('hidden');
+          dom.btnHeaderExport.classList.remove('hidden');
+          dom.headerSubtitle.textContent = `${state.fileName}.pdf · ${numPages} slide${numPages > 1 ? 's' : ''}`;
+
+          renderThumbnails();
+          renderActiveSlide();
+          updateDiagnostics();
+          showToast(`Loaded ${numPages} page${numPages > 1 ? 's' : ''} ready for Canva PPTX export!`, 'success');
+        } catch (err) {
+          console.error('PDF load error:', err);
+          showToast(`Could not parse PDF: ${err.message || 'File may be encrypted or corrupted.'}`, 'error');
+        }
+      }
+
+      /**
+       * Rebuild editable text blocks across all pages when text grouping or Canva font mapping toggles change.
+       */
+      function rebuildAllTextBlocks() {
+        for (const pg of state.pages) {
+          pg.textBlocks = buildEditableTextBlocks(
+            pg.rawRuns,
+            state.settings.groupParagraphs,
+            state.settings.canvaFonts,
+            pg.pdfWidth
+          );
+        }
+        state.selectedBlockId = null;
+        dom.elementEditorBar.classList.add('hidden');
+        renderThumbnails();
+        renderActiveSlide();
+        updateDiagnostics();
+      }
+
+      // ===================================================================
+      // UI RENDERING: THUMBNAILS, INSPECTOR STAGE, OVERLAYS & DIAGNOSTICS
+      // ===================================================================
+
+      function renderThumbnails() {
+        dom.thumbnailsList.innerHTML = '';
+        let selectedCount = 0;
+
+        state.pages.forEach((pg, idx) => {
+          if (pg.selected) selectedCount++;
+          const isActive = idx === state.activePageIndex;
+
+          const card = document.createElement('div');
+          card.className = `group relative rounded-2xl p-2 border transition cursor-pointer ${
+            isActive
+              ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
+              : 'border-slate-200 bg-white hover:border-slate-300'
+          }`;
+
+          card.innerHTML = `
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer" onclick="event.stopPropagation()">
+                <input type="checkbox" ${pg.selected ? 'checked' : ''} data-page-check="${idx}" class="w-3.5 h-3.5 accent-indigo-600 rounded" />
+                <span class="text-xs font-bold text-slate-800">Slide ${pg.pageNum}</span>
+              </label>
+              <span class="text-[10px] font-semibold text-slate-500">${pg.textBlocks.length} txt</span>
+            </div>
+            <div class="rounded-lg overflow-hidden border border-slate-200 bg-slate-100 aspect-video flex items-center justify-center">
+              <img src="${pg.thumbUrl}" alt="Slide ${pg.pageNum}" class="w-full h-full object-contain" />
+            </div>
+          `;
+
+          card.addEventListener('click', () => {
+            state.activePageIndex = idx;
+            state.selectedBlockId = null;
+            dom.elementEditorBar.classList.add('hidden');
+            renderThumbnails();
+            renderActiveSlide();
+          });
+
+          const cb = card.querySelector(`[data-page-check="${idx}"]`);
+          cb.addEventListener('change', (e) => {
+            pg.selected = e.target.checked;
+            updateDiagnostics();
+          });
+
+          dom.thumbnailsList.appendChild(card);
+        });
+
+        dom.pageSelectionStats.textContent = `${selectedCount} of ${state.pages.length} selected`;
+        dom.mobileSlideCount.textContent = String(state.pages.length);
+      }
+
+      /**
+       * Renders the active slide onto the central Inspector canvas plus clickable element overlays.
+       */
+      function renderActiveSlide() {
+        const pg = state.pages[state.activePageIndex];
+        if (!pg) return;
+
+        // Pick source visual canvas based on preview mode and conversion strategy
+        let srcCanvas = pg.origPreviewCanvas;
+        if (state.previewMode === 'cleanBg') {
+          srcCanvas = pg.cleanPreviewCanvas;
+        } else if (state.previewMode === 'composite') {
+          if (state.settings.mode === 'hybrid' && state.settings.stripBgText) {
+            srcCanvas = pg.cleanPreviewCanvas;
+          } else if (state.settings.mode === 'decomposed') {
+            srcCanvas = null; // Draw pure decomposed shapes & images preview
+          } else {
+            srcCanvas = pg.origPreviewCanvas;
+          }
+        }
+
+        const canvas = dom.inspectorCanvas;
+        const ctx = canvas.getContext('2d');
+        canvas.width = pg.origPreviewCanvas.width;
+        canvas.height = pg.origPreviewCanvas.height;
+
+        const scaleX = canvas.width / pg.pdfWidth;
+        const scaleY = canvas.height / pg.pdfHeight;
+
+        if (srcCanvas) {
+          ctx.drawImage(srcCanvas, 0, 0);
+        } else {
+          // Render Decomposed Mode live preview (white canvas + extracted native shapes + extracted images)
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          for (const shp of pg.shapes) {
+            if (shp.fill) {
+              ctx.fillStyle = shp.fill;
+              ctx.fillRect(shp.x * scaleX, shp.yTop * scaleY, shp.w * scaleX, shp.h * scaleY);
+            }
+            if (shp.stroke) {
+              ctx.strokeStyle = shp.stroke;
+              ctx.lineWidth = Math.max(1, shp.strokeWidth * scaleX);
+              ctx.strokeRect(shp.x * scaleX, shp.yTop * scaleY, shp.w * scaleX, shp.h * scaleY);
+            }
+          }
+          // Draw extracted images asynchronously if decomposed
+          for (const img of pg.images) {
+            const imgEl = new Image();
+            imgEl.onload = () => {
+              ctx.drawImage(imgEl, img.x * scaleX, img.yTop * scaleY, img.w * scaleX, img.h * scaleY);
+            };
+            imgEl.src = img.dataUrl;
+          }
+        }
+
+        // In Composite mode when text is stripped or decomposed, paint a crisp preview of the editable text right onto the canvas
+        if (
+          state.previewMode === 'composite' &&
+          state.settings.mode !== 'visualOnly' &&
+          (state.settings.mode === 'decomposed' || state.settings.stripBgText)
+        ) {
+          for (const blk of pg.textBlocks) {
+            ctx.save();
+            const pxFontSize = blk.fontSize * scaleY;
+            const weight = blk.bold ? '700' : '400';
+            const style = blk.italic ? 'italic' : 'normal';
+            ctx.font = `${style} ${weight} ${pxFontSize}px "${blk.fontFace}", Arial, sans-serif`;
+            ctx.fillStyle = blk.color || '#111827';
+            ctx.textBaseline = 'top';
+
+            const drawX = blk.x * scaleX;
+            const drawY = blk.yTop * scaleY;
+            const drawW = blk.w * scaleX;
+
+            if (blk.rotationDeg) {
+              ctx.translate(drawX, drawY);
+              ctx.rotate((-blk.rotationDeg * Math.PI) / 180);
+            }
+
+            const lines = blk.text.split('\n');
+            const lineStep = pxFontSize * (blk.lineSpacing || 1.15);
+            lines.forEach((ln, idx) => {
+              let lx = blk.rotationDeg ? 0 : drawX;
+              const ly = (blk.rotationDeg ? 0 : drawY) + idx * lineStep;
+              if (blk.align === 'center') {
+                ctx.textAlign = 'center';
+                lx += drawW / 2;
+              } else if (blk.align === 'right') {
+                ctx.textAlign = 'right';
+                lx += drawW;
+              } else {
+                ctx.textAlign = 'left';
+              }
+              ctx.fillText(ln, lx, ly);
+            });
+            ctx.restore();
+          }
+        }
+
+        // Update element badge counts
+        dom.countTextBlocks.textContent = String(pg.textBlocks.length);
+        dom.countImages.textContent = String(pg.images.length);
+        dom.countShapes.textContent = String(pg.shapes.length);
+
+        // Render interactive DOM overlay boxes
+        renderInteractiveOverlays(pg);
+      }
+
+      /**
+       * Renders clickable bounding boxes over the slide inspector so users can visually verify
+       * and directly edit any text block before exporting to PPTX.
+       */
+      function renderInteractiveOverlays(pg) {
+        dom.overlayLayer.innerHTML = '';
+
+        // 1. Vector Shapes Overlay (Amber)
+        if (state.showOverlayShapes) {
+          for (const shp of pg.shapes) {
+            const el = document.createElement('div');
+            el.className = 'overlay-box absolute border border-amber-500/70 bg-amber-400/10 pointer-events-none';
+            el.style.left = `${(shp.x / pg.pdfWidth) * 100}%`;
+            el.style.top = `${(shp.yTop / pg.pdfHeight) * 100}%`;
+            el.style.width = `${(shp.w / pg.pdfWidth) * 100}%`;
+            el.style.height = `${(shp.h / pg.pdfHeight) * 100}%`;
+            dom.overlayLayer.appendChild(el);
+          }
+        }
+
+        // 2. Extracted Images Overlay (Emerald)
+        if (state.showOverlayImages) {
+          for (const img of pg.images) {
+            const el = document.createElement('div');
+            el.className = 'overlay-box absolute border-2 border-dashed border-emerald-500/80 bg-emerald-500/5 pointer-events-none';
+            el.style.left = `${(img.x / pg.pdfWidth) * 100}%`;
+            el.style.top = `${(img.yTop / pg.pdfHeight) * 100}%`;
+            el.style.width = `${(img.w / pg.pdfWidth) * 100}%`;
+            el.style.height = `${(img.h / pg.pdfHeight) * 100}%`;
+            el.innerHTML = `<span class="absolute top-0 left-0 bg-emerald-600 text-white text-[9px] font-bold px-1 rounded-br">IMG</span>`;
+            dom.overlayLayer.appendChild(el);
+          }
+        }
+
+        // 3. Clickable Editable Text Blocks Overlay (Indigo)
+        if (state.showOverlayText && state.settings.mode !== 'visualOnly') {
+          const bufferMult = 1 + state.settings.widthBufferPct / 100;
+          for (const blk of pg.textBlocks) {
+            const isSelected = blk.id === state.selectedBlockId;
+            const el = document.createElement('button');
+            el.type = 'button';
+            el.title = `Click to edit · ${blk.fontFace} ${blk.fontSize}pt`;
+            el.className = `overlay-box absolute text-left cursor-pointer rounded-xs focus:outline-none ${
+              isSelected
+                ? 'border-2 border-indigo-600 bg-indigo-500/15 ring-2 ring-indigo-500/30 z-10'
+                : 'border border-indigo-500/50 bg-indigo-500/5 hover:bg-indigo-500/15 hover:border-indigo-600'
+            }`;
+
+            const bufferedW = Math.min(pg.pdfWidth - blk.x, blk.w * bufferMult);
+            el.style.left = `${Math.max(0, (blk.x / pg.pdfWidth) * 100)}%`;
+            el.style.top = `${Math.max(0, (blk.yTop / pg.pdfHeight) * 100)}%`;
+            el.style.width = `${Math.max(1.5, (bufferedW / pg.pdfWidth) * 100)}%`;
+            el.style.height = `${Math.max(1.5, (blk.h / pg.pdfHeight) * 100)}%`;
+
+            el.addEventListener('click', (e) => {
+              e.stopPropagation();
+              selectTextBlock(blk.id);
+            });
+            dom.overlayLayer.appendChild(el);
+          }
+        }
+      }
+
+      /**
+       * Opens the bottom inline editor bar for a selected text box.
+       */
+      function selectTextBlock(blockId) {
+        const pg = state.pages[state.activePageIndex];
+        if (!pg) return;
+        const blk = pg.textBlocks.find((b) => b.id === blockId);
+        if (!blk) return;
+
+        state.selectedBlockId = blockId;
+        dom.elementEditorBar.classList.remove('hidden');
+        dom.editorOriginFont.textContent = `PDF font: ${blk.rawFont || 'Standard'}`;
+        dom.editorTextContent.value = blk.text;
+        dom.editorFontSize.value = blk.fontSize;
+        dom.editorColor.value = '#' + sanitizeHex(blk.color);
+        dom.editorAlign.value = blk.align || 'left';
+
+        // Ensure dropdown includes current fontFace
+        if (![...dom.editorFontSelect.options].some((o) => o.value === blk.fontFace)) {
+          const opt = document.createElement('option');
+          opt.value = blk.fontFace;
+          opt.textContent = blk.fontFace;
+          dom.editorFontSelect.appendChild(opt);
+        }
+        dom.editorFontSelect.value = blk.fontFace;
+
+        updateStyleToggleButtons(blk);
+        renderInteractiveOverlays(pg);
+      }
+
+      function updateStyleToggleButtons(blk) {
+        dom.editorToggleBold.className = `flex-1 py-1.5 rounded-lg border text-xs font-bold transition ${
+          blk.bold ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+        }`;
+        dom.editorToggleItalic.className = `flex-1 py-1.5 rounded-lg border text-xs italic font-serif transition ${
+          blk.italic ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+        }`;
+      }
+
+      function getSelectedBlock() {
+        const pg = state.pages[state.activePageIndex];
+        if (!pg || !state.selectedBlockId) return null;
+        return pg.textBlocks.find((b) => b.id === state.selectedBlockId) || null;
+      }
+
+      /**
+       * Updates the Canva Diagnostics panel: font mapping table, slide stats, and file size estimate.
+       */
+      function updateDiagnostics() {
+        const selectedPages = state.pages.filter((p) => p.selected);
+        const totalSlides = selectedPages.length;
+        const totalText = selectedPages.reduce((sum, p) => sum + p.textBlocks.length, 0);
+
+        dom.statTotalSlides.textContent = String(totalSlides);
+        dom.statTotalText.textContent = state.settings.mode === 'visualOnly' ? '0' : String(totalText);
+        dom.pageSelectionStats.textContent = `${totalSlides} of ${state.pages.length} selected`;
+
+        // Rough size estimate per slide based on mode, DPI, and image format
+        const dpi = state.settings.dpiScale;
+        const isPng = state.settings.imageFormat === 'png';
+        let mbPerSlide = 0.08;
+        if (state.settings.mode === 'hybrid' || state.settings.mode === 'visualOnly') {
+          mbPerSlide = isPng ? 0.14 * dpi * dpi * 0.45 : 0.06 * dpi * dpi * 0.35;
+        } else {
+          mbPerSlide = 0.12;
+        }
+        const estMb = Math.max(0.05, totalSlides * mbPerSlide);
+        dom.statEstSize.textContent = estMb < 1 ? `${Math.round(estMb * 1024)} KB` : `~${estMb.toFixed(1)} MB`;
+
+        if (estMb > 95) {
+          dom.canvaReadinessBadge.textContent = 'HEAVY (>95MB)';
+          dom.canvaReadinessBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30';
+        } else {
+          dom.canvaReadinessBadge.textContent = 'OPTIMAL';
+          dom.canvaReadinessBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+        }
+
+        // Build Font Mapping Table
+        const fontMap = new Map();
+        for (const pg of selectedPages) {
+          for (const blk of pg.textBlocks) {
+            const key = blk.rawFont || 'Standard';
+            if (!fontMap.has(key)) fontMap.set(key, blk.fontFace);
+          }
+        }
+        dom.fontCountBadge.textContent = `${fontMap.size} font${fontMap.size === 1 ? '' : 's'}`;
+
+        if (fontMap.size === 0) {
+          dom.fontMapList.innerHTML = `<p class="text-slate-400 italic">No selectable text fonts found.</p>`;
+        } else {
+          dom.fontMapList.innerHTML = '';
+          fontMap.forEach((mapped, raw) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between gap-2 py-1 border-b border-slate-200/70 last:border-0';
+            row.innerHTML = `
+              <span class="text-slate-500 truncate max-w-[46%]" title="${escapeHtml(raw)}">${escapeHtml(raw)}</span>
+              <span class="text-slate-400">→</span>
+              <span class="font-semibold text-indigo-700 truncate max-w-[46%]" title="${escapeHtml(mapped)}">${escapeHtml(mapped)}</span>
+            `;
+            dom.fontMapList.appendChild(row);
+          });
+        }
+      }
+
+      // ===================================================================
+      // CANVA-OPTIMIZED PPTX GENERATOR (PptxGenJS)
+      // ===================================================================
+
+      async function exportToPptx() {
+        if (state.isExporting) return;
+        if (typeof PptxGenJS === 'undefined') {
+          showToast('PPTX engine failed to load. Please refresh the page.', 'error');
+          return;
+        }
+
+        const selectedPages = state.pages.filter((p) => p.selected);
+        if (!selectedPages.length) {
+          showToast('Please select at least one slide to export.', 'warning');
+          return;
+        }
+
+        state.isExporting = true;
+        dom.btnExportPptx.disabled = true;
+        dom.btnHeaderExport.disabled = true;
+        dom.exportProgressBox.classList.remove('hidden');
+
+        const setProgress = (pct, msg) => {
+          dom.exportProgressBar.style.width = `${pct}%`;
+          dom.exportProgressPct.textContent = `${Math.round(pct)}%`;
+          dom.exportProgressText.textContent = msg;
+        };
+
+        try {
+          setProgress(5, 'Initializing Canva-optimized PPTX container...');
+
+          const pptx = new PptxGenJS();
+          pptx.author = 'SlideCraft PDF-to-Canva Optimizer';
+          pptx.title = state.fileName;
+          pptx.subject = 'Converted from PDF with editable text & high-resolution graphics';
+
+          // Determine global presentation slide dimensions (in inches)
+          const firstPg = selectedPages[0];
+          let slideWIn = 13.333;
+          let slideHIn = 7.5;
+
+          if (state.settings.slideLayout === 'matchPdf') {
+            const rawW = firstPg.pdfWidth / 72;
+            const rawH = firstPg.pdfHeight / 72;
+            // Normalize huge PDFs (e.g. 1920pt Figma exports = 26.67in) cleanly into standard PowerPoint/Canva inch range
+            // while keeping exact aspect ratio so font sizes scale cleanly
+            if (rawW > 18 || rawH > 18) {
+              const normScale = 13.333 / Math.max(rawW, rawH);
+              slideWIn = Number((rawW * normScale).toFixed(3));
+              slideHIn = Number((rawH * normScale).toFixed(3));
+            } else {
+              slideWIn = Number(Math.max(4, rawW).toFixed(3));
+              slideHIn = Number(Math.max(4, rawH).toFixed(3));
+            }
+          } else if (state.settings.slideLayout === '4x3') {
+            slideWIn = 10;
+            slideHIn = 7.5;
+          }
+
+          pptx.defineLayout({ name: 'CANVA_OPT', width: slideWIn, height: slideHIn });
+          pptx.layout = 'CANVA_OPT';
+
+          const mode = state.settings.mode;
+          const dpiScale = Number(state.settings.dpiScale) || 3;
+          const isPng = state.settings.imageFormat === 'png';
+          const mimeType = isPng ? 'image/png' : 'image/jpeg';
+          const jpegQuality = 0.92;
+          const widthBufferMult = 1 + state.settings.widthBufferPct / 100;
+
+          // Build each selected slide
+          for (let i = 0; i < selectedPages.length; i++) {
+            const pg = selectedPages[i];
+            const pctBase = 10 + (i / selectedPages.length) * 75;
+            setProgress(pctBase, `Rendering Slide ${pg.pageNum} (${i + 1}/${selectedPages.length}) at ${dpiScale * 75} DPI...`);
+
+            // Yield to browser paint loop so progress bar updates smoothly
+            await new Promise((r) => setTimeout(r, 15));
+
+            const slide = pptx.addSlide();
+            slide.background = { color: 'FFFFFF' };
+
+            // Exact coordinate & font scaling from PDF points -> Slide inches
+            const pageWIn = pg.pdfWidth / 72;
+            const pageHIn = pg.pdfHeight / 72;
+            const fitScale = Math.min(slideWIn / pageWIn, slideHIn / pageHIn);
+            const drawWIn = pageWIn * fitScale;
+            const drawHIn = pageHIn * fitScale;
+            const offsetX = (slideWIn - drawWIn) / 2;
+            const offsetY = (slideHIn - drawHIn) / 2;
+
+            const toInX = (ptX) => offsetX + (ptX / 72) * fitScale;
+            const toInY = (ptYTop) => offsetY + (ptYTop / 72) * fitScale;
+            const toInDim = (ptDim) => (ptDim / 72) * fitScale;
+
+            // ---------------------------------------------------------------
+            // LAYER 1: VISUAL BACKDROP OR DECOMPOSED SHAPES & IMAGES
+            // ---------------------------------------------------------------
+            if (mode === 'hybrid' || mode === 'visualOnly') {
+              const pdfPage = await state.pdfDoc.getPage(pg.pageNum);
+              const stripText = mode === 'hybrid' && state.settings.stripBgText;
+
+              // Cap extreme pixel dimensions (max 3840px longest edge) so Canva stays fast & crisp
+              const maxPixelEdge = 3840;
+              const safeScale = Math.min(
+                dpiScale,
+                maxPixelEdge / Math.max(pg.pdfWidth, pg.pdfHeight)
+              );
+
+              const hiResCanvas = await renderPageToCanvas(pdfPage, Math.max(1.5, safeScale), stripText);
+              const bgDataUrl = isPng
+                ? hiResCanvas.toDataURL('image/png')
+                : hiResCanvas.toDataURL('image/jpeg', jpegQuality);
+
+              // Release GPU canvas memory immediately
+              hiResCanvas.width = 0;
+              hiResCanvas.height = 0;
+
+              slide.addImage({
+                data: bgDataUrl,
+                x: offsetX,
+                y: offsetY,
+                w: drawWIn,
+                h: drawHIn
+              });
+            } else if (mode === 'decomposed') {
+              // Add native editable vector rectangles
+              for (const shp of pg.shapes) {
+                const sw = toInDim(shp.w);
+                const sh = toInDim(shp.h);
+                if (sw < 0.03 || sh < 0.03) continue;
+
+                const shapeOpts = {
+                  x: toInX(shp.x),
+                  y: toInY(shp.yTop),
+                  w: sw,
+                  h: sh
+                };
+                if (shp.fill) {
+                  shapeOpts.fill = { color: sanitizeHex(shp.fill, 'E2E8F0') };
+                } else {
+                  shapeOpts.fill = { type: 'none' };
+                }
+                if (shp.stroke) {
+                  shapeOpts.line = {
+                    color: sanitizeHex(shp.stroke, '94A3B8'),
+                    width: Math.max(0.5, shp.strokeWidth * fitScale)
+                  };
+                } else {
+                  shapeOpts.line = { type: 'none' };
+                }
+
+                slide.addShape(pptx.ShapeType.rect, shapeOpts);
+              }
+
+              // Add individually extracted high-res images as draggable Canva elements
+              for (const img of pg.images) {
+                const iw = toInDim(img.w);
+                const ih = toInDim(img.h);
+                if (iw < 0.05 || ih < 0.05) continue;
+
+                slide.addImage({
+                  data: img.dataUrl,
+                  x: toInX(img.x),
+                  y: toInY(img.yTop),
+                  w: iw,
+                  h: ih
+                });
+              }
+            }
+
+            // ---------------------------------------------------------------
+            // LAYER 2: NATIVE EDITABLE CANVA-OPTIMIZED TEXT BOXES
+            // ---------------------------------------------------------------
+            if (mode !== 'visualOnly') {
+              for (const blk of pg.textBlocks) {
+                const rawText = cleanXmlText(blk.text);
+                if (!rawText.trim()) continue;
+
+                const boxX = Math.max(0, toInX(blk.x));
+                const boxY = Math.max(0, toInY(blk.yTop));
+
+                // Apply Canva anti-wrap width buffer without overflowing right slide edge
+                const rawWIn = toInDim(blk.w);
+                const bufferedWIn = Math.min(slideWIn - boxX - 0.05, Math.max(0.25, rawWIn * widthBufferMult));
+                const boxHIn = Math.max(0.18, toInDim(blk.h) * 1.12);
+
+                const scaledFontPt = Math.max(5, Math.round(blk.fontSize * fitScale * 10) / 10);
+
+                // Build multi-run rich text array unless user manually edited the block text
+                let textPayload;
+                if (blk.userEdited || !blk.lines || blk.lines.length === 0) {
+                  textPayload = rawText;
+                } else {
+                  textPayload = [];
+                  blk.lines.forEach((ln, lineIdx) => {
+                    const isLastLine = lineIdx === blk.lines.length - 1;
+                    ln.styledRuns.forEach((sr, runIdx) => {
+                      const isLastRunInLine = runIdx === ln.styledRuns.length - 1;
+                      const cleanRunText = cleanXmlText(sr.text);
+                      if (!cleanRunText) return;
+                      textPayload.push({
+                        text: cleanRunText,
+                        options: {
+                          fontFace: blk.fontFace || sr.fontFace || 'Arial',
+                          fontSize: Math.max(5, Math.round(sr.fontSize * fitScale * 10) / 10),
+                          bold: sr.bold,
+                          italic: sr.italic,
+                          color: sanitizeHex(sr.color || blk.color, '111827'),
+                          breakLine: isLastRunInLine && !isLastLine
+                        }
+                      });
+                    });
+                  });
+                  if (!textPayload.length) textPayload = rawText;
+                }
+
+                const textOptions = {
+                  x: boxX,
+                  y: boxY,
+                  w: bufferedWIn,
+                  h: boxHIn,
+                  fontFace: blk.fontFace || 'Arial',
+                  fontSize: scaledFontPt,
+                  bold: blk.bold,
+                  italic: blk.italic,
+                  color: sanitizeHex(blk.color, '111827'),
+                  align: blk.align || 'left',
+                  valign: 'top',
+                  margin: 0,
+                  wrap: true,
+                  autoFit: false,
+                  lineSpacingMultiple: Number((blk.lineSpacing || 1.15).toFixed(2))
+                };
+
+                if (blk.rotationDeg && Math.abs(blk.rotationDeg) >= 2) {
+                  // PPTX rotates clockwise in degrees
+                  textOptions.rotate = ((-blk.rotationDeg % 360) + 360) % 360;
+                }
+
+                slide.addText(textPayload, textOptions);
+              }
+            }
+          }
+
+          setProgress(90, 'Packaging Canva-ready .pptx archive...');
+          const outBlob = await pptx.write({ outputType: 'blob' });
+          const outName = `${state.fileName}_CanvaReady.pptx`;
+
+          // Trigger clean browser download
+          const blobUrl = URL.createObjectURL(outBlob);
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = outName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+
+          const mbSize = (outBlob.size / (1024 * 1024)).toFixed(2);
+          setProgress(100, `Exported ${outName} (${mbSize} MB)`);
+          showToast(`Downloaded ${outName} (${mbSize} MB) — drag straight into Canva!`, 'success');
+        } catch (err) {
+          console.error('PPTX Export Error:', err);
+          showToast(`Export failed: ${err.message || 'Unknown error'}`, 'error');
+        } finally {
+          state.isExporting = false;
+          dom.btnExportPptx.disabled = false;
+          dom.btnHeaderExport.disabled = false;
+          setTimeout(() => {
+            dom.exportProgressBox.classList.add('hidden');
+          }, 3500);
+        }
+      }
+
+      // ===================================================================
+      // ONE-CLICK DEMO PITCH DECK PDF GENERATOR (FOR INSTANT TESTING)
+      // ===================================================================
+
+      async function generateAndLoadDemoPdf() {
+        try {
+          if (typeof window.jspdf === 'undefined') {
+            showToast('Demo generator unavailable. Please upload your own PDF.', 'warning');
+            return;
+          }
+          const { jsPDF } = window.jspdf;
+          // 16:9 presentation format in points (960 × 540 pt)
+          const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: [960, 540] });
+
+          // --- SLIDE 1: HERO COVER ---
+          doc.setFillColor(15, 23, 42);
+          doc.rect(0, 0, 960, 540, 'F');
+          // Decorative accent panel
+          doc.setFillColor(79, 70, 229);
+          doc.rect(0, 0, 18, 540, 'F');
+          doc.setFillColor(30, 41, 59);
+          doc.roundedRect(580, 70, 320, 400, 20, 20, 'F');
+          doc.setFillColor(6, 182, 212);
+          doc.circle(740, 210, 62, 'F');
+          doc.setFillColor(99, 102, 241);
+          doc.roundedRect(625, 310, 230, 105, 14, 14, 'F');
+
+          doc.setTextColor(129, 140, 248);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(14);
+          doc.text('Q4 PRODUCT STRATEGY · 2026', 68, 125);
+
+          doc.setTextColor(255, 255, 255);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(46);
+          doc.text('Next-Gen Design', 68, 195);
+          doc.text('Workflows at Scale', 68, 250);
+
+          doc.setTextColor(203, 213, 225);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(18);
+          doc.text('Every heading, paragraph, and stat card in this PDF', 68, 305);
+          doc.text('converts cleanly into editable Canva text boxes.', 68, 332);
+
+          doc.setTextColor(255, 255, 255);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(28);
+          doc.text('300 DPI', 682, 220);
+          doc.setFontSize(14);
+          doc.text('Zero Ghost Text Behind', 654, 355);
+          doc.text('Editable Typography', 668, 378);
+
+          // --- SLIDE 2: 3-COLUMN METRICS ---
+          doc.addPage([960, 540], 'landscape');
+          doc.setFillColor(248, 250, 252);
+          doc.rect(0, 0, 960, 540, 'F');
+
+          doc.setTextColor(79, 70, 229);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(13);
+          doc.text('PERFORMANCE SNAPSHOT', 64, 72);
+
+          doc.setTextColor(15, 23, 42);
+          doc.setFontSize(34);
+          doc.text('Key Conversion Advantages', 64, 114);
+
+          const cards = [
+            { x: 64, color: [79, 70, 229], metric: '100%', title: 'Editable Text', desc: 'Smart paragraph grouping preserves multi-line blocks for instant Canva edits.' },
+            { x: 356, color: [8, 145, 178], metric: '300 DPI', title: 'Retina Graphics', desc: 'Crisp high-resolution visual backdrops with zero text artifacts baked in.' },
+            { x: 648, color: [124, 58, 237], metric: '1:1', title: 'Exact Layout', desc: 'Slide aspect ratio, font scaling, and anti-wrap padding tuned for Canva.' }
+          ];
+
+          for (const c of cards) {
+            doc.setFillColor(255, 255, 255);
+            doc.setDrawColor(226, 232, 240);
+            doc.roundedRect(c.x, 165, 248, 295, 16, 16, 'FD');
+
+            doc.setFillColor(c.color[0], c.color[1], c.color[2]);
+            doc.roundedRect(c.x, 165, 248, 10, 4, 4, 'F');
+
+            doc.setTextColor(c.color[0], c.color[1], c.color[2]);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(36);
+            doc.text(c.metric, c.x + 24, 240);
+
+            doc.setTextColor(15, 23, 42);
+            doc.setFontSize(19);
+            doc.text(c.title, c.x + 24, 282);
+
+            doc.setTextColor(71, 85, 105);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(13);
+            const wrapped = doc.splitTextToSize(c.desc, 200);
+            doc.text(wrapped, c.x + 24, 316);
+          }
+
+          // --- SLIDE 3: ROADMAP & BAR CHART ---
+          doc.addPage([960, 540], 'landscape');
+          doc.setFillColor(255, 255, 255);
+          doc.rect(0, 0, 960, 540, 'F');
+          doc.setFillColor(238, 242, 255);
+          doc.rect(0, 0, 960, 120, 'F');
+
+          doc.setTextColor(15, 23, 42);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(32);
+          doc.text('Quarterly Growth & Milestones', 64, 72);
+
+          // Vector bar chart
+          const bars = [
+            { label: 'Q1', h: 110, val: '$1.2M', col: [148, 163, 184] },
+            { label: 'Q2', h: 165, val: '$1.9M', col: [99, 102, 241] },
+            { label: 'Q3', h: 215, val: '$2.7M', col: [79, 70, 229] },
+            { label: 'Q4', h: 270, val: '$3.8M', col: [6, 182, 212] }
+          ];
+          bars.forEach((b, i) => {
+            const bx = 80 + i * 105;
+            const by = 450 - b.h;
+            doc.setFillColor(b.col[0], b.col[1], b.col[2]);
+            doc.roundedRect(bx, by, 68, b.h, 8, 8, 'F');
+
+            doc.setTextColor(15, 23, 42);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(14);
+            doc.text(b.val, bx + 12, by - 10);
+            doc.setTextColor(100, 116, 139);
+            doc.text(b.label, bx + 22, 474);
+          });
+
+          // Right-hand takeaways
+          doc.setFillColor(248, 250, 252);
+          doc.roundedRect(535, 165, 365, 300, 16, 16, 'F');
+          doc.setTextColor(15, 23, 42);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(20);
+          doc.text('Editable Highlights', 565, 212);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(14);
+          doc.setTextColor(51, 65, 85);
+          doc.text('1. Click any blue box in the Inspector to edit', 565, 256);
+          doc.text('   text, font family, or color directly.', 565, 276);
+          doc.text('2. Switch to "Clean BG" above to verify', 565, 320);
+          doc.text('   all text was stripped cleanly.', 565, 340);
+          doc.text('3. Click "Convert & Download PPTX" and', 565, 384);
+          doc.text('   upload the file straight into Canva.', 565, 404);
+
+          const arrayBuffer = doc.output('arraybuffer');
+          await loadPdfBuffer(arrayBuffer, 'Demo_Pitch_Deck.pdf');
+        } catch (err) {
+          console.error(err);
+          showToast('Failed to generate demo PDF.', 'error');
+        }
+      }
+
+      // ===================================================================
+      // EVENT LISTENERS & INTERACTIONS
+      // ===================================================================
+
+      // File upload & Drag-and-Drop
+      function handleFileSelection(file) {
+        if (!file) return;
+        if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+          showToast('Please select a valid .pdf file.', 'warning');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (e) => loadPdfBuffer(e.target.result, file.name);
+        reader.onerror = () => showToast('Failed to read the selected file.', 'error');
+        reader.readAsArrayBuffer(file);
+      }
+
+      dom.dropZone.addEventListener('click', (e) => {
+        if (e.target.closest('#btnDemoPdf')) return;
+        dom.pdfFileInput.click();
+      });
+      dom.dropZone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          dom.pdfFileInput.click();
+        }
+      });
+      dom.dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dom.dropZone.classList.add('border-indigo-500', 'bg-indigo-50/60');
+      });
+      dom.dropZone.addEventListener('dragleave', () => {
+        dom.dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/60');
+      });
+      dom.dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dom.dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/60');
+        const file = e.dataTransfer.files[0];
+        handleFileSelection(file);
+      });
+
+      dom.pdfFileInput.addEventListener('change', (e) => {
+        handleFileSelection(e.target.files[0]);
+        e.target.value = ''; // Allow re-uploading same filename
+      });
+
+      dom.btnNewFile.addEventListener('click', () => dom.pdfFileInput.click());
+      dom.btnDemoPdf.addEventListener('click', (e) => {
+        e.stopPropagation();
+        generateAndLoadDemoPdf();
+      });
+
+      // Slide selection buttons
+      dom.btnSelectAll.addEventListener('click', () => {
+        state.pages.forEach((p) => (p.selected = true));
+        renderThumbnails();
+        updateDiagnostics();
+      });
+      dom.btnSelectNone.addEventListener('click', () => {
+        state.pages.forEach((p) => (p.selected = false));
+        renderThumbnails();
+        updateDiagnostics();
+      });
+
+      // Preview Mode tabs
+      document.querySelectorAll('.preview-mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.previewMode = btn.dataset.previewMode;
+          document.querySelectorAll('.preview-mode-btn').forEach((b) => {
+            const active = b.dataset.previewMode === state.previewMode;
+            b.className = `preview-mode-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+              active ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`;
+          });
+          renderActiveSlide();
+        });
+      });
+
+      // Overlay Toggles
+      dom.toggleOverlayText.addEventListener('change', (e) => {
+        state.showOverlayText = e.target.checked;
+        renderActiveSlide();
+      });
+      dom.toggleOverlayImages.addEventListener('change', (e) => {
+        state.showOverlayImages = e.target.checked;
+        renderActiveSlide();
+      });
+      dom.toggleOverlayShapes.addEventListener('change', (e) => {
+        state.showOverlayShapes = e.target.checked;
+        renderActiveSlide();
+      });
+
+      // Click empty stage background to close inline text editor
+      dom.slideStageWrapper.addEventListener('click', () => {
+        if (state.selectedBlockId) {
+          state.selectedBlockId = null;
+          dom.elementEditorBar.classList.add('hidden');
+          renderActiveSlide();
+        }
+      });
+
+      // Inline Text Block Editor bindings
+      dom.editorTextContent.addEventListener('input', (e) => {
+        const blk = getSelectedBlock();
+        if (!blk) return;
+        blk.text = e.target.value;
+        blk.userEdited = true;
+        renderActiveSlide();
+      });
+      dom.editorFontSelect.addEventListener('change', (e) => {
+        const blk = getSelectedBlock();
+        if (!blk) return;
+        blk.fontFace = e.target.value;
+        renderActiveSlide();
+        updateDiagnostics();
+      });
+      dom.editorFontSize.addEventListener('input', (e) => {
+        const blk = getSelectedBlock();
+        if (!blk) return;
+        const val = parseFloat(e.target.value);
+        if (val >= 5 && val <= 200) {
+          blk.fontSize = val;
+          blk.userEdited = true;
+          renderActiveSlide();
+        }
+      });
+      dom.editorColor.addEventListener('input', (e) => {
+        const blk = getSelectedBlock();
+        if (!blk) return;
+        blk.color = e.target.value;
+        blk.userEdited = true;
+        renderActiveSlide();
+      });
+      dom.editorAlign.addEventListener('change', (e) => {
+        const blk = getSelectedBlock();
+        if (!blk) return;
+        blk.align = e.target.value;
+        renderActiveSlide();
+      });
+      dom.editorToggleBold.addEventListener('click', () => {
+        const blk = getSelectedBlock();
+        if (!blk) return;
+        blk.bold = !blk.bold;
+        blk.userEdited = true;
+        updateStyleToggleButtons(blk);
+        renderActiveSlide();
+      });
+      dom.editorToggleItalic.addEventListener('click', () => {
+        const blk = getSelectedBlock();
+        if (!blk) return;
+        blk.italic = !blk.italic;
+        blk.userEdited = true;
+        updateStyleToggleButtons(blk);
+        renderActiveSlide();
+      });
+      dom.btnDeleteBlock.addEventListener('click', () => {
+        const pg = state.pages[state.activePageIndex];
+        if (!pg || !state.selectedBlockId) return;
+        pg.textBlocks = pg.textBlocks.filter((b) => b.id !== state.selectedBlockId);
+        state.selectedBlockId = null;
+        dom.elementEditorBar.classList.add('hidden');
+        renderThumbnails();
+        renderActiveSlide();
+        updateDiagnostics();
+        showToast('Removed text box from slide.', 'info');
+      });
+      dom.btnCloseEditor.addEventListener('click', () => {
+        state.selectedBlockId = null;
+        dom.elementEditorBar.classList.add('hidden');
+        renderActiveSlide();
+      });
+
+      // Settings Panel Bindings
+      document.querySelectorAll('input[name="conversionMode"]').forEach((radio) => {
+        radio.addEventListener('change', (e) => {
+          state.settings.mode = e.target.value;
+          // Auto-show shapes overlay when user switches to Decomposed mode for clarity
+          if (state.settings.mode === 'decomposed') {
+            state.showOverlayShapes = true;
+            dom.toggleOverlayShapes.checked = true;
+          }
+          renderActiveSlide();
+          updateDiagnostics();
+        });
+      });
+
+      dom.settingSlideLayout.addEventListener('change', (e) => {
+        state.settings.slideLayout = e.target.value;
+        updateDiagnostics();
+      });
+      dom.settingDpiScale.addEventListener('change', (e) => {
+        state.settings.dpiScale = Number(e.target.value);
+        updateDiagnostics();
+      });
+      dom.settingImageFormat.addEventListener('change', (e) => {
+        state.settings.imageFormat = e.target.value;
+        updateDiagnostics();
+      });
+      dom.settingGroupParagraphs.addEventListener('change', (e) => {
+        state.settings.groupParagraphs = e.target.checked;
+        rebuildAllTextBlocks();
+      });
+      dom.settingCanvaFonts.addEventListener('change', (e) => {
+        state.settings.canvaFonts = e.target.checked;
+        rebuildAllTextBlocks();
+      });
+      dom.settingStripBgText.addEventListener('change', (e) => {
+        state.settings.stripBgText = e.target.checked;
+        renderActiveSlide();
+      });
+      dom.settingWidthBuffer.addEventListener('input', (e) => {
+        state.settings.widthBufferPct = Number(e.target.value);
+        dom.labelWidthBuffer.textContent = `+${state.settings.widthBufferPct}%`;
+        renderActiveSlide();
+      });
+
+      // Export Triggers
+      dom.btnExportPptx.addEventListener('click', exportToPptx);
+      dom.btnHeaderExport.addEventListener('click', exportToPptx);
+
+      // Mobile Tab Navigation
+      document.querySelectorAll('.mobile-tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.mobileTab;
+          document.querySelectorAll('.mobile-tab-btn').forEach((b) => {
+            const active = b.dataset.mobileTab === target;
+            b.className = `mobile-tab-btn flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition ${
+              active ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'
+            }`;
+          });
+
+          dom.panePages.classList.toggle('hidden', target !== 'pages');
+          dom.panePages.classList.toggle('flex', target === 'pages');
+          dom.paneInspector.classList.toggle('hidden', target !== 'inspector');
+          dom.paneInspector.classList.toggle('flex', target === 'inspector');
+          dom.paneSettings.classList.toggle('hidden', target !== 'settings');
+          dom.paneSettings.classList.toggle('flex', target === 'settings');
+        });
+      });
+
+      // Canva Import Guide Modal
+      const closeGuide = () => dom.guideModal.classList.add('hidden');
+      dom.btnGuide.addEventListener('click', () => dom.guideModal.classList.remove('hidden'));
+      dom.btnCloseGuide.addEventListener('click', closeGuide);
+      dom.btnCloseGuideFooter.addEventListener('click', closeGuide);
+      dom.guideModal.addEventListener('click', (e) => {
+        if (e.target === dom.guideModal) closeGuide();
+      });
+    })();
+  </script>
+</body>
+</html>
